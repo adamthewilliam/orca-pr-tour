@@ -80,6 +80,7 @@ export function drawBody(v: View): void {
     v.rows,
     // Whether GitHub takes a comment on that PR-head line of the file shown.
     (line) => v.review !== null && v.current !== null && v.review.canComment(v.current, line),
+    v.current ?? "",
   );
   v.rowEl = drawn.rowEl;
   lines.replaceChildren(drawn.nodes);

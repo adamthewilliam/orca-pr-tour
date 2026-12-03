@@ -1,3 +1,5 @@
+import hljs from "./vendor/highlight.js";
+
 // The pieces a diff view is drawn from: one row per diff line, the "⋯ 12 unchanged lines" gap, a
 // finding's card, the notes above a file, and the gutter marks for pending comments. Each takes
 // what it draws and returns nodes; editor/diff-view.ts keeps the state. Diff text goes in as text
@@ -57,18 +59,57 @@ const plusButton = (line: number): HTMLElement =>
     ),
   );
 
-/** A line's text, with its changed words wrapped so they stand out (still text nodes only). */
-function codeText(text: string, marks: readonly Span[] | undefined): (string | HTMLElement)[] {
-  if (!marks?.length) return [text];
-  const parts: (string | HTMLElement)[] = [];
-  let at = 0;
-  for (const [start, end] of marks) {
-    if (start > at) parts.push(text.slice(at, start));
-    parts.push(h("span", { class: "word" }, text.slice(start, end)));
-    at = end;
+/** Render known languages with escaped syntax markup and preserve word-change marks. */
+function codeText(
+  text: string,
+  marks: readonly Span[] | undefined,
+  path: string,
+): DocumentFragment {
+  const extension = path.split(".").pop()?.toLowerCase();
+  const languages: Record<string, string> = {
+    ts: "typescript",
+    tsx: "typescript",
+    mts: "typescript",
+    cts: "typescript",
+    js: "javascript",
+    jsx: "javascript",
+    mjs: "javascript",
+    cjs: "javascript",
+    json: "json",
+    jsonc: "json",
+  };
+  const language = extension ? languages[extension] : undefined;
+  const template = document.createElement("template");
+  if (language) {
+    template.innerHTML = hljs.highlight(text, { language, ignoreIllegals: true }).value;
+  } else {
+    template.content.append(document.createTextNode(text));
   }
-  if (at < text.length) parts.push(text.slice(at));
-  return parts;
+
+  if (!marks?.length) return template.content;
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) {
+    if (walker.currentNode instanceof Text) nodes.push(walker.currentNode);
+  }
+  let offset = 0;
+  for (const node of nodes) {
+    const original = node.data;
+    const fragment = document.createDocumentFragment();
+    let at = 0;
+    for (const [start, end] of marks) {
+      const from = Math.max(0, start - offset);
+      const to = Math.min(original.length, end - offset);
+      if (from >= to) continue;
+      fragment.append(document.createTextNode(original.slice(at, from)));
+      fragment.append(h("span", { class: "word" }, original.slice(from, to)));
+      at = to;
+    }
+    fragment.append(document.createTextNode(original.slice(at)));
+    node.replaceWith(fragment);
+    offset += original.length;
+  }
+  return template.content;
 }
 
 /**
@@ -79,6 +120,7 @@ export function rowNode(
   r: DiffRow,
   canComment: (line: number) => boolean,
   marks?: readonly Span[],
+  path = "",
 ): HTMLElement {
   if (r.kind === "hunk")
     return h(
@@ -105,7 +147,7 @@ export function rowNode(
       r.new !== null && canComment(r.new) ? plusButton(r.new) : h("span", { class: "plus-space" }),
       h("span", { class: "sign" }, SIGN[r.kind]),
     ),
-    h("span", { class: "code" }, ...codeText(r.text, marks)),
+    h("span", { class: "code" }, codeText(r.text, marks, path)),
   );
 }
 
@@ -254,6 +296,7 @@ export function renderPieces(
   pieces: readonly FocusPiece[],
   rows: readonly DiffRow[],
   canComment: (line: number) => boolean,
+  path = "",
 ): { nodes: DocumentFragment; rowEl: Map<number, HTMLElement> } {
   const rowEl = new Map<number, HTMLElement>();
   const nodes = document.createDocumentFragment();
@@ -265,7 +308,7 @@ export function renderPieces(
       continue;
     }
     part.forEach((r, k) => {
-      const row = rowNode(r, canComment, words.get(p.from + k));
+      const row = rowNode(r, canComment, words.get(p.from + k), path);
       if (isLineRow(r) && r.new !== null) rowEl.set(r.new, row);
       nodes.append(row);
     });

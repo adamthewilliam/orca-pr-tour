@@ -405,6 +405,16 @@ html.w-rail { scroll-padding-top: 64px; }
 .dl.in-range { background-image: linear-gradient(color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 10%, transparent)); }
 .dl.in-range .gut { background-image: linear-gradient(color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 10%, transparent)); box-shadow: inset 3px 0 0 var(--accent); }
 .dl .sign { width: 16px; text-align: center; user-select: none; }
+.code .hljs-keyword, .code .hljs-selector-tag, .code .hljs-literal { color: #7b2da2; }
+.code .hljs-string, .code .hljs-regexp { color: #42731a; }
+.code .hljs-number, .code .hljs-built_in { color: #b45116; }
+.code .hljs-comment { color: #657688; font-style: italic; }
+.code .hljs-title, .code .hljs-function, .code .hljs-attr { color: #145aab; }
+html.dark .code .hljs-keyword, html.dark .code .hljs-selector-tag, html.dark .code .hljs-literal { color: #c792ea; }
+html.dark .code .hljs-string, html.dark .code .hljs-regexp { color: #9ccc65; }
+html.dark .code .hljs-number, html.dark .code .hljs-built_in { color: #f78c6c; }
+html.dark .code .hljs-comment { color: #8a9aab; }
+html.dark .code .hljs-title, html.dark .code .hljs-function, html.dark .code .hljs-attr { color: #82aaff; }
 .dl.k-add .sign { color: var(--add); font-weight: 700; }
 .dl.k-del .sign { color: var(--danger); font-weight: 700; }
 .dl .code { white-space: pre; padding-right: 24px; }

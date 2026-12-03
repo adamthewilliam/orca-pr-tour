@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["editor/vendor/**"],
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise"],
   "options": { "typeAware": true },
   "categories": {
