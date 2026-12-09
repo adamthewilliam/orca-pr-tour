@@ -50,8 +50,20 @@ const AGENT_TIMEOUT_MS = 15 * 60_000;
 /** Claude refuses `--strict-mcp-config` when an enterprise MCP config is present. */
 const ENTERPRISE_MCP_REFUSAL =
   "You cannot use --strict-mcp-config when an enterprise MCP config is present";
-/** Only these built-in tools exist in a Claude run, all pre-approved; no shell. */
+/**
+ * Only these built-in tools exist in a Claude run; no shell. They are not pre-approved: Claude
+ * reads inside its working directory (the clone) without asking, and `dontAsk` denies a read
+ * anywhere else, so a PR cannot steer it into `~/.ssh` or a credentials file.
+ */
 const CLAUDE_TOOLS = "Read,Grep,Glob";
+/**
+ * The person's hooks stay off, and the clone's local env files stay unread: they are inside the
+ * clone, untracked, and hold real credentials. Grep and Glob follow the same Read rules.
+ */
+const CLAUDE_SETTINGS = JSON.stringify({
+  disableAllHooks: true,
+  permissions: { deny: ["Read(**/.env)", "Read(**/.env.*)"] },
+});
 /** gemini and qwen append `-p` to what stdin holds, so the prompt itself goes to stdin. */
 const STDIN_HINT = "Follow the instructions above and reply as they say.";
 /**
@@ -145,9 +157,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
       "json",
       "--tools",
       CLAUDE_TOOLS,
-      "--allowedTools",
-      CLAUDE_TOOLS,
-      // Anything else that would ask for permission is denied, not waited on.
+      // A read outside the clone, or anything else that would ask, is denied, not waited on.
       "--permission-mode",
       "dontAsk",
       // No MCP servers, no project settings or hooks from the PR's repo, no saved session, no skills.
@@ -156,7 +166,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
       "user",
       // The person's own hooks (user settings) have no business running here either.
       "--settings",
-      JSON.stringify({ disableAllHooks: true }),
+      CLAUDE_SETTINGS,
       "--no-session-persistence",
       "--disable-slash-commands",
       ...withModel("--model", model),
