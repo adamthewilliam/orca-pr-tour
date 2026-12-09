@@ -378,10 +378,19 @@ test("turning a repository on writes the guide with worker-filled facts", async 
   assert.ok(agent.args.includes("--model") && agent.args.includes("claude-opus-5-5"));
   const flag = (name: string) => agent.args[agent.args.indexOf(name) + 1];
   assert.equal(flag("--tools"), "Read,Grep,Glob", "no shell and no write tools exist in the run");
-  assert.equal(flag("--allowedTools"), "Read,Grep,Glob");
+  assert.ok(
+    !agent.args.includes("--allowedTools"),
+    "read tools are not pre-approved, so a read outside the clone is denied",
+  );
   assert.ok(!agent.args.join(" ").includes("Bash"), "no shell, not even for git");
   assert.equal(flag("--permission-mode"), "dontAsk");
-  assert.equal(flag("--settings"), '{"disableAllHooks":true}', "the person's hooks don't run");
+  const settings = JSON.parse(flag("--settings") ?? "{}");
+  assert.equal(settings.disableAllHooks, true, "the person's hooks don't run");
+  assert.deepEqual(
+    settings.permissions.deny,
+    ["Read(**/.env)", "Read(**/.env.*)"],
+    "the clone's env files are never read",
+  );
   assert.ok(
     agent.args.includes("--strict-mcp-config") && agent.args.includes("--no-session-persistence"),
   );

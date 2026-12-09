@@ -112,7 +112,8 @@ read-only OS sandbox; the others get file tools and no shell. PR Tour writes the
 agent to read.
 
 - Claude Code: `claude -p` with only `Read`, `Grep` and `Glob`, no MCP servers, no project settings
-  or hooks, and no saved session.
+  or hooks, and no saved session. It reads only inside the clone: a read anywhere else, or of the
+  clone's `.env` files, is denied.
 - Codex: `codex exec --sandbox read-only`, its own OS sandbox.
 - Cursor: `cursor-agent --print --mode ask`, its read-only mode; MCP servers stay off. The clone's
   `.cursor/rules`, `AGENTS.md` and `CLAUDE.md` still load: no flag turns them off.
