@@ -564,7 +564,15 @@ html.ask-open.w-cols .review-bar:not(.inline) { right: var(--ask-w); }
 .ac-seg { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 12px var(--sans); cursor: pointer; }
 .ac-seg:hover { color: var(--hover-fg); background: var(--hover); }
 .ac-seg[aria-pressed="true"] { background: var(--hover); color: var(--fg); }
-.ac-ring { display: grid; place-items: center; width: 22px; height: 22px; color: var(--muted); }
+.ac-ring { position: relative; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); outline: none; }
+.ac-ring:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.ac-ring-tip { position: absolute; left: -6px; bottom: calc(100% + 8px); z-index: 2; display: none; flex-direction: column; gap: 10px; width: 240px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--popover); color: var(--popover-fg); box-shadow: 0 12px 32px rgb(0 0 0 / .32); font: 13px var(--sans); }
+.ac-ring:hover .ac-ring-tip, .ac-ring:focus-visible .ac-ring-tip { display: flex; }
+.ac-ring-head { display: flex; justify-content: space-between; gap: 12px; }
+.ac-ring-used { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ac-ring-bar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 25%, transparent); overflow: hidden; }
+.ac-ring-bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--add); }
+.ac-ring.is-full .ac-ring-bar-fill { background: var(--danger); }
 .ac-ring[hidden] { display: none; }
 .ac-ring-svg { width: 16px; height: 16px; transform: rotate(-90deg); }
 .ac-ring-track, .ac-ring-fill { fill: none; stroke-width: 2.2; }

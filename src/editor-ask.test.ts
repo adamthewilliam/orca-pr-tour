@@ -301,6 +301,8 @@ test("selected lines are asked about in the tab's Ask panel, answered, and put i
       $(".ac-ring")?.getAttribute("aria-label"),
       "Context: 240k of 1M tokens (24%) in the last answer",
     );
+    assert.equal($(".ac-ring-used")?.textContent, "240k/1M (24%)", "the hover card's figures");
+    assert.equal($(".ac-ring-bar-fill")?.style.width, "24%");
     const md = $(".ac-answer");
     assert.equal(md?.querySelector("code")?.textContent, "c", "inline code, as text");
     assert.equal(md?.querySelectorAll("li").length, 2, "a list");

@@ -288,12 +288,12 @@ function wireMenuKeys(c: Ctx): void {
   });
 }
 
-/** "239k", "1M": a token count, short. */
+/** "61.6k", "1M": a token count, short. */
 const tokens = (n: number): string =>
   n >= 1_000_000
     ? `${Number((n / 1_000_000).toFixed(1))}M`
     : n >= 1_000
-      ? `${Math.round(n / 1_000)}k`
+      ? `${Number((n / 1_000).toFixed(1))}k`
       : String(n);
 
 /** The ring: how much of its context window the latest answer that reports it took. */
@@ -302,9 +302,11 @@ function drawRing(c: Ctx): void {
   c.p.ringBox.hidden = !usage;
   if (!usage) return;
   const share = usage.tokens / usage.window;
-  const text = `Context: ${tokens(usage.tokens)} of ${tokens(usage.window)} tokens (${Math.round(share * 100)}%) in the last answer`;
+  const pct = Math.round(share * 100);
+  const text = `Context: ${tokens(usage.tokens)} of ${tokens(usage.window)} tokens (${pct}%) in the last answer`;
   c.p.ringBox.setAttribute("aria-label", text);
-  c.p.ringBox.title = text;
+  c.p.ringUsed.textContent = `${tokens(usage.tokens)}/${tokens(usage.window)} (${pct}%)`;
+  c.p.ringBar.style.width = `${Math.min(100, share * 100)}%`;
   c.p.ringBox.classList.toggle("is-full", share >= 0.8);
   c.p.setRing(share);
 }

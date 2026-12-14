@@ -18,6 +18,24 @@ import { h } from "./dom";
 import { iconOf, ringOf } from "./icons";
 import { markdown } from "./markdown";
 
+/** The context ring, with the card that shows its figures on hover or focus. */
+function ringNode() {
+  const ring = ringOf();
+  const ringBox = h("span", { class: "ac-ring", tabindex: "0", hidden: "" });
+  const ringUsed = h("span", { class: "ac-ring-used" });
+  const ringBar = h("span", { class: "ac-ring-bar-fill" });
+  ringBox.append(
+    ring.el,
+    h(
+      "span",
+      { class: "ac-ring-tip", "aria-hidden": "true" },
+      h("span", { class: "ac-ring-head" }, h("span", {}, "Context"), ringUsed),
+      h("span", { class: "ac-ring-bar" }, ringBar),
+    ),
+  );
+  return { ringBox, ringUsed, ringBar, setRing: ring.set };
+}
+
 /** The composer: chips, the text, and the bar with the model picker and send. */
 function buildComposer() {
   const chips = h("div", { class: "ac-chips" });
@@ -36,9 +54,7 @@ function buildComposer() {
     iconOf("down", "ac-chev"),
   );
   const picker = buildMenu();
-  const ring = ringOf();
-  const ringBox = h("span", { class: "ac-ring", role: "img", hidden: "" });
-  ringBox.append(ring.el);
+  const { ringBox, ringUsed, ringBar, setRing } = ringNode();
   const send = h("button", { type: "button", class: "ac-send", "aria-label": "Ask" });
   const box = h(
     "div",
@@ -53,7 +69,19 @@ function buildComposer() {
       send,
     ),
   );
-  return { box, chips, input, model, modelText, ringBox, setRing: ring.set, send, ...picker };
+  return {
+    box,
+    chips,
+    input,
+    model,
+    modelText,
+    ringBox,
+    ringUsed,
+    ringBar,
+    setRing,
+    send,
+    ...picker,
+  };
 }
 
 /** The whole panel, the floating launcher and the button beside a selection. */
