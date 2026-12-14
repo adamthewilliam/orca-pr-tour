@@ -508,7 +508,7 @@ html.ask-open.w-cols .review-bar:not(.inline) { right: var(--ask-w); }
 .ac-shimmer { background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--fg) 50%, var(--muted) 60%, var(--muted) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: ac-shimmer 1.6s linear infinite; }
 @keyframes ac-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .ac-shimmer { animation: none; color: var(--muted); background: none; } }
-@media (prefers-reduced-motion: reduce) { .ac-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.ac-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
 .ac-act { height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--fg); font: 500 12px var(--sans); cursor: pointer; }
 .ac-act:hover { background: var(--hover); color: var(--hover-fg); }
 .ac-done { color: var(--fg); font-size: 12px; }

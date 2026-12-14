@@ -1,6 +1,7 @@
 // What a question carries and what the agent is told: selections checked as they arrive from a
 // frame, threads trimmed to Orca's storage limit, and the prompt fenced and fitted to the agent.
 import { assert, test } from "orca/testing";
+import { STYLE } from "../editor/style";
 import {
   asAgent,
   asSelection,
@@ -313,4 +314,16 @@ test("Claude's events become steps: reasoning, tool calls with their files, word
     label,
   );
   assert.equal(keptSteps(s).length, 4, "reasoning that stayed empty is not kept");
+});
+
+test("the guide tab's stylesheet closes every block it opens", () => {
+  let depth = 0;
+  for (const [i, line] of STYLE.split("\n").entries()) {
+    depth += (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length;
+    assert.ok(depth >= 0, `line ${i + 1} closes a block that was never opened`);
+    // Rules sit at the top level or one block deep (@media, @keyframes); deeper means one is left open.
+    assert.ok(depth <= 2, `line ${i + 1} is inside a block left open: ${line.slice(0, 80)}`);
+  }
+  assert.equal(depth, 0, "every block is closed");
+  assert.ok(/^\.ac-box \{/m.test(STYLE), "the composer's rule is at the top level");
 });
