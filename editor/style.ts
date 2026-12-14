@@ -521,7 +521,7 @@ html.ask-open.w-cols .review-bar:not(.inline) { right: var(--ask-w); }
 .ac-dock { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 6px; }
 .ac-status:empty { display: none; }
 .ac-status { margin: 0; padding: 0 4px; color: var(--danger); font-size: 12px; }
-.ac-box { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--card-fg); }
+.ac-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--card-fg); }
 .ac-box:focus-within { border-color: color-mix(in srgb, var(--ring) 60%, var(--line)); }
 .ac-chips:empty { display: none; }
 .ac-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -564,9 +564,9 @@ html.ask-open.w-cols .review-bar:not(.inline) { right: var(--ask-w); }
 .ac-seg { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 12px var(--sans); cursor: pointer; }
 .ac-seg:hover { color: var(--hover-fg); background: var(--hover); }
 .ac-seg[aria-pressed="true"] { background: var(--hover); color: var(--fg); }
-.ac-ring { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); outline: none; }
+.ac-ring { position: relative; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); outline: none; }
 .ac-ring:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
-.ac-ring-tip { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 2; display: none; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--popover); color: var(--popover-fg); box-shadow: 0 12px 32px rgb(0 0 0 / .32); font: 13px var(--sans); }
+.ac-ring-tip { position: absolute; right: -6px; bottom: calc(100% + 8px); z-index: 2; display: none; flex-direction: column; gap: 10px; width: min(240px, calc(100vw - 32px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--popover); color: var(--popover-fg); box-shadow: 0 12px 32px rgb(0 0 0 / .32); font: 13px var(--sans); }
 .ac-ring:hover .ac-ring-tip, .ac-ring:focus-visible .ac-ring-tip { display: flex; }
 .ac-ring-head { display: flex; justify-content: space-between; gap: 12px; }
 .ac-ring-used { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
