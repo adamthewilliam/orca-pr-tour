@@ -55,6 +55,11 @@ export type Review = {
   place: (where: "bar" | "inline") => void;
   /** The comment composer: under a line or range, or under a file's header for the whole file. */
   composer: (o: ComposerOptions) => HTMLElement;
+  /**
+   * Takes in comments the worker added to the stored draft (an agent's answer put in the review),
+   * so this tab's next save keeps them; answers how many were new.
+   */
+  adopt: (comments: readonly DraftComment[]) => number;
   /** Draft comments on `path`, as they are now. */
   comments: (path: string) => DraftComment[];
   /** Every draft comment, as they are now. */
@@ -204,6 +209,25 @@ function composer(session: ReviewSession, o: ComposerOptions): HTMLElement {
     },
   });
 }
+
+/**
+ * Comments the worker added to the stored draft (an agent's answer), taken into this tab's draft
+ * so its next save keeps them; ones it holds already are skipped. Answers how many were new.
+ */
+function adoptComments(session: ReviewSession, comments: readonly DraftComment[]): number {
+  const have = new Set(session.draft.comments.map((c) => c.id));
+  const fresh = comments.filter((c) => !have.has(c.id));
+  if (fresh.length)
+    session.update({ ...session.draft, comments: [...session.draft.comments, ...fresh] });
+  return fresh.length;
+}
+
+/** What the draft holds, so a reset can say what it would discard. */
+const held = (session: ReviewSession): ReturnType<Review["held"]> => ({
+  comments: session.draft.comments.length,
+  summary: session.draft.body.trim() !== "",
+  dismissed: session.draft.dismissedFindings.length,
+});
 
 /** Pending comments open for editing in place, with the text typed so far. */
 type Editing = Map<string, ComposerState>;
@@ -358,16 +382,13 @@ export async function startReview(
     bar: bar.el,
     place: bar.place,
     composer: (o) => composer(session, o),
+    adopt: (comments) => adoptComments(session, comments),
     comments: (path) => session.draft.comments.filter((c) => c.path === path),
     all: () => session.draft.comments,
     commentCard: (c, afterRemove) => commentCard(session, editing, c, afterRemove),
     canComment,
     rangeProblem: (path, start, end) => rangeProblem(canComment, path, start, end),
-    held: () => ({
-      comments: session.draft.comments.length,
-      summary: session.draft.body.trim() !== "",
-      dismissed: session.draft.dismissedFindings.length,
-    }),
+    held: () => held(session),
     reset: () => {
       // Open editors and stale marks belong to comments that are about to be gone.
       editing.clear();

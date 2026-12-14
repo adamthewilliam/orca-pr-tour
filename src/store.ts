@@ -4,8 +4,10 @@
 //   guide:<repo#n>  the guide            meta:<repo#n>   what you last saw, the last failure
 //   draft:<repo#n>  the review draft     tour:<repo#n>   tour progress
 //   optin:<repo>    automatic guides     runs            automatic runs today
+//   ask:<repo#n>    questions asked from the guide tab, and their answers
 //   lastCheck       the PRs the last check found, so a restart lists them before checking
 import type { OrcaWorkerApi } from "orca/worker";
+import { asTurns, fitTurns, type AskTurn } from "./ask-model";
 import { asObj, asString, isObj, plainJson } from "./json";
 import type { QueueItem } from "./protocol";
 import { asDraft, type Draft } from "./review";
@@ -169,6 +171,7 @@ async function prune(
       storage.delete(`meta:${key}`),
       storage.delete(`draft:${key}`),
       storage.delete(tourKey(key)),
+      storage.delete(`ask:${key}`),
     ]);
   }
 }
@@ -199,6 +202,13 @@ export function createStore(storage: Storage) {
     setDraft: (key: string, draft: Draft): Promise<void> =>
       storage.set(`draft:${key}`, plainJson(draft)),
     deleteDraft: (key: string): Promise<void> => storage.delete(`draft:${key}`),
+
+    /** Questions asked about the PR from its guide tab, oldest first. */
+    ask: async (key: string): Promise<AskTurn[]> => asTurns(await storage.get(`ask:${key}`)),
+    /** Keeps the newest turns that fit Orca's storage limit. */
+    setAsk: (key: string, turns: readonly AskTurn[]): Promise<void> =>
+      storage.set(`ask:${key}`, plainJson({ turns: fitTurns(turns) })),
+    deleteAsk: (key: string): Promise<void> => storage.delete(`ask:${key}`),
 
     /** Tour progress as stored; `tourState` checks it against the guide it is read for. */
     tour: (key: string): Promise<unknown> => storage.get(tourKey(key)),

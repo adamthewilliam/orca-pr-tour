@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, assert, mockHost, mountWorker, test } from "orca/testing";
+import type { AskState } from "./ask-model";
 import { setRunner, type RunOptions } from "./exec";
 import { AGENT_GUIDE, DIFF, PR_VIEW, nth } from "./fixtures";
 import type { QueueState } from "./protocol";
@@ -1733,4 +1734,330 @@ test("an automatic run stopped by GitHub's rate limit waits instead of failing",
   assert.ok(!meta.includes('"error"'), meta);
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(agentRuns(), 1, "not tried again while the limit holds");
+});
+
+// --- Asking the agent from the guide tab (src/ask.ts) ---------------------------------------------
+
+const ASK_KEY = "acme/api#7";
+const SELECTED = {
+  kind: "diff",
+  path: "src/SessionDataAccess.ts",
+  startLine: 11,
+  endLine: 12,
+  text: "+const b = 3;\n+const c = 4;",
+} as const;
+
+type Worker = Awaited<ReturnType<typeof setup>>["worker"];
+
+/** Asks `ask.get` until no question is being answered, and answers the state then. */
+async function settledAsk(worker: Worker) {
+  for (let i = 0; i < 200; i++) {
+    const state = await worker.request("ask.get", { key: ASK_KEY });
+    if (!state.thread.running) return state;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`the question never settled; worker logs:\n${current?.logs.join("\n") ?? ""}`);
+}
+
+/** The Ask states the worker posted to the guide tabs, oldest first. */
+const askPosts = (worker: Worker) =>
+  worker.posts.filter((p) => p.event === "ask.changed").map((p) => p.payload as AskPost);
+type AskPost = AskState & { focus?: boolean };
+type AskProgress = NonNullable<AskState["progress"]>;
+
+/** A question's guide, ready: one agent reply for the guide, then the ones given for questions. */
+async function guideForQuestions(answers: string[], more: Parameters<typeof setup>[3] = {}) {
+  const ctx = await setup(
+    [JSON.stringify(AGENT_GUIDE), ...answers],
+    { "optin:acme/api": true },
+    undefined,
+    more,
+  );
+  await until(() => ctx.all()[0]?.status === "ready", "the guide");
+  return ctx;
+}
+
+test("a question about attached lines is answered by the agent, read-only, kept and posted", async () => {
+  const answer = "Because `c` reads it: see `src/SessionDataAccess.ts:12`.";
+  const { worker, calls } = await guideForQuestions([answer]);
+  const attached = await worker.request("ask.attach", { key: ASK_KEY, selection: SELECTED });
+  assert.deepEqual(attached.attached, SELECTED);
+  assert.equal(askPosts(worker).at(-1)?.focus, true, "the tab is told to open Ask");
+
+  const sent = await worker.request("ask.send", {
+    key: ASK_KEY,
+    question: "  Why is b now 3?  ",
+    agent: null,
+  });
+  assert.equal(sent.thread.running, true, "answers at once, with the run under way");
+  assert.equal(sent.attached, null, "the question took the selection");
+  assert.deepEqual(
+    sent.thread.turns.map((t) => [t.question, t.selection, t.answer, t.commit]),
+    [["Why is b now 3?", SELECTED, null, PR_VIEW.headRefOid]],
+  );
+  const state = await settledAsk(worker);
+  assert.equal(state.thread.turns[0]?.answer, answer);
+  assert.equal(state.title, AGENT_GUIDE.title);
+  await until(
+    () => askPosts(worker).at(-1)?.thread.turns[0]?.answer === answer,
+    "the answer posted to the tab",
+  );
+
+  const ask = calls.filter((c) => c.cmd === "claude").at(-1);
+  const prompt = ask?.options?.input ?? "";
+  assert.ok(prompt.includes("`.orca/pr-tour-runs/ask-7/head/`"), "its own run folder");
+  assert.ok(prompt.includes("lines of src/SessionDataAccess.ts:11–12"));
+  assert.ok(prompt.trimEnd().endsWith("<question>\nWhy is b now 3?\n</question>"));
+  assert.equal(ask?.options?.cwd, dir, "runs in the clone");
+  const args = ask?.args ?? [];
+  assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob", "the same read-only tools");
+  assert.deepEqual(await readdir(join(dir, ".orca")), [], "its run folder is removed");
+});
+
+const PROPOSING = [
+  "Two things; the comment is below.",
+  "",
+  '<review_comment path="src/SessionDataAccess.ts" line="12" start_line="11">',
+  "Rename `c` to `ttl`.",
+  "</review_comment>",
+].join("\n");
+
+test("a comment the answer proposes goes into the stored draft on its lines, and the tab is told", async () => {
+  const { worker, all } = await guideForQuestions([PROPOSING]);
+  await worker.request("ask.attach", { key: ASK_KEY, selection: SELECTED });
+  await worker.request("ask.send", {
+    key: ASK_KEY,
+    question: "Add a comment here",
+    agent: null,
+  });
+  const [turn] = (await settledAsk(worker)).thread.turns;
+  assert.ok(turn);
+  assert.equal(turn.answer, "Two things; the comment is below.", "the block leaves the answer");
+  const [proposed] = turn.comments ?? [];
+  assert.ok(proposed);
+  assert.deepEqual(
+    [proposed.path, proposed.startLine, proposed.line, proposed.body],
+    ["src/SessionDataAccess.ts", 11, 12, "Rename `c` to `ttl`."],
+  );
+
+  const state = await worker.request("ask.toReview", {
+    key: ASK_KEY,
+    turnId: turn.id,
+    commentId: proposed.id,
+  });
+  assert.deepEqual(state.inReview, [proposed.id], "the comment shows as in the review");
+  const { draft } = await worker.request("review.get", { key: ASK_KEY });
+  assert.deepEqual(
+    draft.comments.map((c) => [c.path, c.startLine, c.line, c.body, c.source]),
+    [["src/SessionDataAccess.ts", 11, 12, "Rename `c` to `ttl`.", "manual"]],
+    "only the comment, on its lines, saved as the tab saves",
+  );
+  const told = worker.posts.find((p) => p.event === "review.added")?.payload;
+  assert.deepEqual(told, { key: ASK_KEY, comments: draft.comments }, "the guide tab is told");
+  await until(() => all()[0]?.pendingComments === 1, "the queue row's pending count");
+
+  await worker.request("ask.toReview", { key: ASK_KEY, turnId: turn.id, commentId: proposed.id });
+  const again = await worker.request("review.get", { key: ASK_KEY });
+  assert.equal(again.draft.comments.length, 1, "the same comment goes in once");
+});
+
+test("a proposed comment off the PR's files is dropped; one on a line GitHub won't take goes on the file", async () => {
+  const answer = [
+    '<review_comment path="elsewhere.ts" line="1">Not this PR.</review_comment>',
+    '<review_comment path="src/SessionDataAccess.ts" line="9999">On the file.</review_comment>',
+  ].join("\n");
+  const { worker } = await guideForQuestions([answer]);
+  await worker.request("ask.send", { key: ASK_KEY, question: "Comments?", agent: null });
+  const [turn] = (await settledAsk(worker)).thread.turns;
+  assert.deepEqual(
+    turn?.comments?.map((c) => [c.path, c.line, c.body]),
+    [["src/SessionDataAccess.ts", null, "On the file."]],
+  );
+  assert.equal(turn?.answer, "Proposed comments:", "an answer of only blocks still reads");
+  await assert.rejects(
+    worker.request("ask.toReview", { key: ASK_KEY, turnId: turn?.id ?? "", commentId: "nope" }),
+    /no longer in the thread/,
+  );
+});
+
+test("one question per PR runs at a time; Stop ends it and says so", async () => {
+  let agentRuns = 0;
+  let questions = 0;
+  /** Filled in once setup answers; the guide's run comes before, and needs nothing from it. */
+  const seen: { calls: Call[] } = { calls: [] };
+  const { worker, calls } = await guideForQuestions(["never used"], {
+    agentDoes: async () => {
+      if (++agentRuns === 1) return;
+      questions++;
+      // The real runner rejects once the run's signal aborts; this one waits for that.
+      const signal = seen.calls.filter((c) => c.cmd === "claude").at(-1)?.options?.signal;
+      await new Promise((_, reject) =>
+        signal?.addEventListener("abort", () =>
+          reject(Object.assign(new Error("claude was stopped"), { code: "cancelled" })),
+        ),
+      );
+    },
+  });
+  seen.calls = calls;
+  await worker.request("ask.send", { key: ASK_KEY, question: "First?", agent: null });
+  await until(() => questions === 1, "the question's run");
+  await assert.rejects(
+    worker.request("ask.send", { key: ASK_KEY, question: "Second?", agent: null }),
+    /Wait for the answer/,
+  );
+  await assert.rejects(worker.request("ask.clear", { key: ASK_KEY }), /Stop the question/);
+  const stopped = await worker.request("ask.stop", { key: ASK_KEY });
+  assert.equal(stopped.thread.running, false);
+  assert.deepEqual(
+    stopped.thread.turns.map((t) => [t.question, t.answer, t.error]),
+    [["First?", null, "Stopped."]],
+  );
+  assert.deepEqual(await readdir(join(dir, ".orca")), [], "the stopped run's folder is removed");
+  const cleared = await worker.request("ask.clear", { key: ASK_KEY });
+  assert.deepEqual(cleared.thread.turns, [], "Clear forgets the thread once nothing runs");
+});
+
+test("a question a restart left unanswered says so instead of waiting forever", async () => {
+  const { worker } = await setup([], {
+    [`ask:${ASK_KEY}`]: {
+      turns: [
+        {
+          id: "q1",
+          question: "Still there?",
+          selection: null,
+          commit: PR_VIEW.headRefOid,
+          askedAt: "2026-11-30T10:00:00Z",
+          answer: null,
+          error: null,
+          harness: "claude",
+        },
+      ],
+    },
+  });
+  const state = await worker.request("ask.get", { key: ASK_KEY });
+  assert.equal(state.thread.running, false);
+  assert.equal(state.title, null, "no guide, so nothing to ask about yet");
+  assert.match(state.thread.turns[0]?.error ?? "", /restarted/);
+});
+
+test("ask requests refuse an empty question, a selection that is not one, and a PR with no guide", async () => {
+  const { worker } = await setup([]);
+  await assert.rejects(
+    worker.request("ask.send", { key: ASK_KEY, question: "Why?", agent: null }),
+    /No guide/,
+  );
+  // One worker at a time: the first one's poll would keep the test running.
+  await current?.deactivate();
+  current = null;
+  await rm(dir, { recursive: true, force: true });
+  const ready = await guideForQuestions([]);
+  await assert.rejects(
+    ready.worker.request("ask.send", { key: ASK_KEY, question: "   ", agent: null }),
+    /Type a question/,
+  );
+  await assert.rejects(
+    ready.worker.request("ask.attach", {
+      key: ASK_KEY,
+      selection: { kind: "diff", path: "", startLine: 1, endLine: 1, text: "x" },
+    }),
+    /Expected a selection/,
+  );
+});
+
+test("an answer holding a token is not kept", async () => {
+  const { worker } = await guideForQuestions([`Set it to github_pat_${"A".repeat(30)} first.`]);
+  await worker.request("ask.send", { key: ASK_KEY, question: "Which token?", agent: null });
+  const state = await settledAsk(worker);
+  assert.equal(state.thread.turns[0]?.answer, null);
+  assert.match(state.thread.turns[0]?.error ?? "", /looks like a GitHub token/);
+});
+
+test("a question goes to the agent and model picked in the tab, else the settings'", async () => {
+  const { worker, calls } = await guideForQuestions(["From Sonnet.", "From settings."]);
+  const claudeArgs = () => calls.filter((c) => c.cmd === "claude").at(-1)?.args ?? [];
+  await worker.request("ask.send", {
+    key: ASK_KEY,
+    question: "Which model?",
+    agent: { harness: "claude", model: "sonnet" },
+  });
+  const picked = await settledAsk(worker);
+  assert.equal(claudeArgs()[claudeArgs().indexOf("--model") + 1], "sonnet");
+  assert.deepEqual(
+    [picked.thread.turns[0]?.harness, picked.thread.turns[0]?.model],
+    ["claude", "sonnet"],
+    "the turn says who answered",
+  );
+  assert.deepEqual(picked.agent, { harness: "claude", model: SETTINGS.model }, "the settings'");
+
+  await worker.request("ask.send", { key: ASK_KEY, question: "And now?", agent: null });
+  await settledAsk(worker);
+  assert.equal(claudeArgs()[claudeArgs().indexOf("--model") + 1], SETTINGS.model);
+  await assert.rejects(
+    worker.request("ask.send", {
+      key: ASK_KEY,
+      question: "Elsewhere?",
+      agent: { harness: "claude", model: "opus; rm -rf /" },
+    }),
+    /Expected an agent/,
+  );
+  await assert.rejects(
+    worker.request("ask.send", {
+      key: ASK_KEY,
+      question: "Harder?",
+      agent: { harness: "codex", model: "", effort: "max" },
+    }),
+    /Expected an agent/,
+  );
+});
+
+test("what Claude does while it answers is posted as it goes and kept with the answer", async () => {
+  let runs = 0;
+  const seen: { calls: Call[] } = { calls: [] };
+  const line = (e: unknown) => `${JSON.stringify(e)}\n`;
+  const { worker, calls } = await guideForQuestions(["It reads b."], {
+    agentDoes: async () => {
+      if (++runs === 1) return;
+      const out = seen.calls.filter((c) => c.cmd === "claude").at(-1)?.options?.onStdout;
+      const read = {
+        type: "tool_use",
+        name: "Read",
+        input: { file_path: "src/SessionDataAccess.ts" },
+      };
+      out?.(line({ type: "assistant", message: { content: [read] } }).slice(0, 20));
+      out?.(line({ type: "assistant", message: { content: [read] } }).slice(20));
+      await new Promise((r) => setTimeout(r, 400));
+    },
+  });
+  seen.calls = calls;
+  await worker.request("ask.send", { key: ASK_KEY, question: "Who reads b?", agent: null });
+  await until(
+    () => worker.posts.some((p) => p.event === "ask.progress"),
+    "progress posted while it runs",
+  );
+  const progress = worker.posts.find((p) => p.event === "ask.progress")?.payload as
+    | AskProgress
+    | undefined;
+  assert.deepEqual(progress?.steps, [
+    { kind: "tool", name: "Read", detail: "src/SessionDataAccess.ts" },
+  ]);
+  const running = await worker.request("ask.get", { key: ASK_KEY });
+  assert.equal(running.progress?.steps.length, 1, "a tab opened now sees it too");
+  const args = calls.filter((c) => c.cmd === "claude").at(-1)?.args ?? [];
+  assert.equal(args[args.indexOf("--output-format") + 1], "stream-json");
+  const state = await settledAsk(worker);
+  assert.deepEqual(state.thread.turns[0]?.steps, progress?.steps, "kept with the answer");
+  assert.equal(state.progress, null);
+});
+
+test("an effort picked in the tab goes to Claude Code and stays on the turn", async () => {
+  const { worker, calls } = await guideForQuestions(["Thought hard."]);
+  await worker.request("ask.send", {
+    key: ASK_KEY,
+    question: "Think hard?",
+    agent: { harness: "claude", model: "claude-opus-5-5", effort: "xhigh" },
+  });
+  const state = await settledAsk(worker);
+  const args = calls.filter((c) => c.cmd === "claude").at(-1)?.args ?? [];
+  assert.equal(args[args.indexOf("--effort") + 1], "xhigh");
+  assert.equal(state.thread.turns[0]?.effort, "xhigh");
 });

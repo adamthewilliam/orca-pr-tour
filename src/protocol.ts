@@ -1,4 +1,5 @@
 // The panel <-> worker contract. src/panel.tsx, src/worker.ts and editor/main.ts all read it.
+import type { AskAgent, AskProgress, AskSelection, AskState } from "./ask-model";
 import type { Breakdown } from "./breakdown/assemble";
 import type { DiffFile } from "./diff-model";
 import type { Draft, DraftComment, ReviewEvent } from "./review";
@@ -152,8 +153,32 @@ declare module "orca" {
       input: { repo: string; number: number; path: string };
       output: { opened: boolean };
     };
+    /** What the guide tab's Ask panel shows for a PR: questions, answers, the attached selection. */
+    "ask.get": { input: { key: string }; output: AskState };
+    /** Ask about this: the selection the next question carries (null drops it); opens Ask. */
+    "ask.attach": { input: { key: string; selection: AskSelection | null }; output: AskState };
+    /**
+     * Asks a question about the PR, with the attached selection, of the agent picked in the tab
+     * (null: the settings'). Answers at once with the run under way; `ask.changed` brings the answer.
+     */
+    "ask.send": {
+      input: { key: string; question: string; agent: AskAgent | null };
+      output: AskState;
+    };
+    "ask.stop": { input: { key: string }; output: AskState };
+    "ask.clear": { input: { key: string }; output: AskState };
+    /** Puts an answer in the review draft as a comment on its lines; `review.added` tells the tab. */
+    "ask.toReview": {
+      input: { key: string; turnId: string; commentId: string };
+      output: AskState;
+    };
   }
   interface PluginPanelEvents {
     "queue.changed": QueueState;
+    /** A PR's Ask state changed; `focus` when Ask about this attached a selection to ask about. */
+    "ask.changed": AskState & { focus?: boolean };
+    "ask.progress": AskProgress;
+    /** Comments the worker added to a PR's draft (an answer), for an open guide tab to take in. */
+    "review.added": { key: string; comments: DraftComment[] };
   }
 }

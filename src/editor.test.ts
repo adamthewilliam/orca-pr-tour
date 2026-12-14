@@ -71,6 +71,7 @@ test("a review goes from the overview through a stop to a posted review", async 
           if (!answer) throw new Error(`no answer for ${name}`);
           return structuredClone(await answer(input));
         },
+        on: () => ({ dispose: () => undefined }),
       },
       host: { has: () => false },
       on: () => undefined,

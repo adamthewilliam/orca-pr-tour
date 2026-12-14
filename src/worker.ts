@@ -4,9 +4,11 @@
 //
 // This file only puts the parts together. What the worker knows is in src/worker-state.ts; what
 // it does is in src/queue-check.ts (asking GitHub), src/run-queue.ts and src/guide-run.ts (agent
-// runs), src/review-service.ts (reviews), src/open-guide.ts, src/focus.ts (the status bar) and
-// src/requests.ts (what the panel and the guide tab ask).
+// runs), src/review-service.ts (reviews), src/ask.ts (questions from the guide tab),
+// src/open-guide.ts, src/focus.ts (the status bar) and src/requests.ts (what the panel and the
+// guide tab ask).
 import type { OrcaWorkerApi } from "orca/worker";
+import { createAsk } from "./ask";
 import { createClones, type Clones } from "./clones";
 import { fail, message } from "./errors";
 import { loadLoginPath } from "./exec";
@@ -211,6 +213,27 @@ async function createParts(orca: OrcaWorkerApi) {
   return { parts, prData, tours, settingsNow };
 }
 
+/**
+ * Reviews, and questions from the Ask tab answered with the agent the settings name now; an
+ * answer put in the review goes through the review service, so the queue row's count follows.
+ */
+function servicesFor(orca: OrcaWorkerApi, p: Parts, refresh: () => Promise<void>) {
+  const reviews = reviewsFor(p, refresh);
+  const ask = createAsk({
+    store: p.store,
+    settings: () => p.state.settings,
+    requireGuide: (key) => requireGuide(p.store, key),
+    cloneOf: async (key, repo) => p.state.tracked.get(key)?.clone ?? (await p.clones.find(repo)),
+    saveDraft: reviews.save,
+    post: (state) => orca.panels.post("ask.changed", state),
+    progress: (progress) => orca.panels.post("ask.progress", progress),
+    added: (key, comments) => orca.panels.post("review.added", { key, comments }),
+    log: p.log,
+    signal: stopping.signal,
+  });
+  return { reviews, ask };
+}
+
 /** Run folders left by a crash hold a PR's files; cleared before any run starts. */
 async function clearOldRuns(orca: OrcaWorkerApi, log: (text: string) => void): Promise<void> {
   try {
@@ -271,13 +294,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     notify: (title, body) => notify(orca, title, body),
   });
   const runs: RunQueue = createRunQueue({ state, generate, publish, refresh: autoRefresh });
-  const reviews = reviewsFor(parts, refresh);
   registerRequests(orca, {
     state,
     store,
     prData,
     tours,
-    reviews,
+    ...servicesFor(orca, parts, refresh),
     opener,
     runs,
     focus,

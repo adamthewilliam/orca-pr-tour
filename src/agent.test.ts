@@ -6,6 +6,7 @@ import {
   REPAIR_REPLY_BYTES,
   agentCommand,
   argvPromptBytes,
+  claudeUsage,
   diffBudget,
   runAgent,
 } from "./agent";
@@ -525,4 +526,44 @@ test("an argv prompt fits the platform's command line, counted in bytes", async 
     /too long for Cursor's command line/,
   );
   assert.deepEqual(calls, []);
+});
+
+test("Claude Code takes an effort; the other agents leave it out", () => {
+  const claude = agentCommand("claude", "claude-opus-5-5", "/out", "", 0, "high").args;
+  assert.equal(claude[claude.indexOf("--effort") + 1], "high");
+  assert.ok(!agentCommand("claude", "", "/out").args.includes("--effort"), "none by default");
+  assert.ok(!agentCommand("codex", "", "/out", "", 0, "high").args.includes("high"));
+});
+
+test("Claude's usage: the last model call's context against the model's window", () => {
+  const result = {
+    usage: {
+      input_tokens: 1,
+      cache_creation_input_tokens: 999,
+      iterations: [
+        { input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 10 },
+        {
+          input_tokens: 2,
+          cache_read_input_tokens: 200_000,
+          cache_creation_input_tokens: 40_000,
+          output_tokens: 500,
+        },
+      ],
+    },
+    modelUsage: {
+      "claude-haiku-5-5": { contextWindow: 200_000 },
+      "claude-opus-5-5": { contextWindow: 1_000_000 },
+    },
+  };
+  assert.deepEqual(claudeUsage(result), { tokens: 240_502, window: 1_000_000 });
+  assert.deepEqual(
+    claudeUsage({
+      usage: { input_tokens: 3, output_tokens: 4 },
+      modelUsage: { m: { contextWindow: 10 } },
+    }),
+    { tokens: 7, window: 10 },
+    "no iterations: the totals",
+  );
+  assert.equal(claudeUsage({ usage: { input_tokens: 3 } }), undefined, "no window, no usage");
+  assert.equal(claudeUsage({}), undefined);
 });

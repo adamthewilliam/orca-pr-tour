@@ -83,6 +83,27 @@ summary. Choose **Comment**, **Request changes** or **Approve**, then press **Po
 If the PR moved since the guide was written, every line comment is checked against the new diff
 first. Anything that no longer fits is shown for fixing, and nothing is posted.
 
+### Ask about a selection
+
+- Select lines of a diff, or any text of the guide, and press **Ask about this**. The Ask panel
+  opens beside the guide with the selection attached. **Ask** in the corner asks about the PR as a
+  whole.
+- Pick the agent and model under the text (your Settings' by default). Search the list, or type
+  any model name; for Claude Code you can also set the effort. Enter sends, Shift+Enter
+  starts a new line. With Claude Code, a ring beside the picker shows how much of the model's
+  context the last answer took. The agent gets the selected lines, that file's diff and the guide's summary,
+  with the same read-only access as a guide run.
+- Ask for a comment ("add a comment here") and the agent proposes it on a line of the PR. Each
+  proposal shows as a card under the answer with **Add to review**: only the comment's text becomes a
+  pending comment, on its lines (or on the file, when GitHub wouldn't take a comment there). Edit
+  it on its card.
+- Follow-up questions see the earlier ones. The send button turns into Stop while one runs; the
+  bin clears the thread.
+
+Questions are kept per PR, and the panel opens again where you left it open, so an answer that
+lands while the guide is closed is there when you come back. They don't count against the daily
+limit.
+
 ### Elsewhere in Orca
 
 - **Status bar**: `PR tour: High risk` for the focused branch, or `Reviews: N`. Click it to open
@@ -133,7 +154,7 @@ fetched over HTTPS from the PR's repository with `gh`'s credentials, not through
 remote, so an SSH key that asks for approval on each use (such as Touch ID) never blocks a
 background run. Guides
 are written to `.orca/pr-tour/` in the repo. During a run, the PR's files the agent reads are written to
-`.orca/pr-tour-runs/<pr>/` and removed when it ends. Both folders are added to `.git/info/exclude`
+`.orca/pr-tour-runs/<pr>/` (`ask-<pr>/` for a question) and removed when it ends. Both folders are added to `.git/info/exclude`
 so they never show up in `git status`.
 
 ## Limits

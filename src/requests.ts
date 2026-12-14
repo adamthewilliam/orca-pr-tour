@@ -1,6 +1,8 @@
 // The requests the panel and the guide tab make of the worker, and the commands in Orca's
 // palette. Inputs come from frames, so each is checked here before anything acts on it.
 import type { OrcaWorkerApi } from "orca/worker";
+import type { AskService } from "./ask";
+import { asAgent, asSelection } from "./ask-model";
 import { fail, isCommit, optionalCommit } from "./errors";
 import type { Focus } from "./focus";
 import { isObj } from "./json";
@@ -25,6 +27,7 @@ export type WorkerApi = {
   opener: Opener;
   runs: RunQueue;
   focus: Focus;
+  ask: AskService;
   queueState: () => QueueState;
   publish: () => void;
   refresh: () => Promise<void>;
@@ -154,6 +157,30 @@ function registerQueue(orca: OrcaWorkerApi, api: WorkerApi): void {
   });
 }
 
+/** Questions and selections from the guide tab's Ask panel; inputs are checked here. */
+function registerAsk(orca: OrcaWorkerApi, api: WorkerApi): void {
+  const { ask } = api;
+  orca.panels.handle("ask.get", ({ key }) => ask.get(key));
+  orca.panels.handle("ask.attach", ({ key, selection }) => {
+    const checked = selection === null ? null : asSelection(selection);
+    if (selection !== null && checked === null) throw fail("invalid", "Expected a selection");
+    return ask.attach(key, checked);
+  });
+  orca.panels.handle("ask.send", ({ key, question, agent }) => {
+    if (typeof question !== "string") throw fail("invalid", "Expected a question");
+    const picked = agent === null || agent === undefined ? null : asAgent(agent);
+    if (agent && !picked) throw fail("invalid", "Expected an agent PR Tour can run");
+    return ask.send(key, question, picked);
+  });
+  orca.panels.handle("ask.stop", ({ key }) => ask.stop(key));
+  orca.panels.handle("ask.clear", ({ key }) => ask.clear(key));
+  orca.panels.handle("ask.toReview", ({ key, turnId, commentId }) => {
+    if (typeof turnId !== "string") throw fail("invalid", "Expected a question id");
+    if (typeof commentId !== "string") throw fail("invalid", "Expected a comment id");
+    return ask.toReview(key, turnId, commentId);
+  });
+}
+
 function registerCommands(orca: OrcaWorkerApi, api: WorkerApi): void {
   orca.commands.register("refresh", async () => {
     await api.refresh();
@@ -182,6 +209,7 @@ export function registerRequests(orca: OrcaWorkerApi, api: WorkerApi): void {
   registerQueue(orca, api);
   registerReview(orca, api);
   registerGuideData(orca, api);
+  registerAsk(orca, api);
   registerCommands(orca, api);
   orca.events.on("workspace.changed", ({ context }) => {
     api.focus.set(context ? { workspaceId: context.workspaceId, branch: context.branch } : null);
