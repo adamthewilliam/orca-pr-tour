@@ -16,8 +16,16 @@ const TOOL_ICON: Record<string, keyof typeof ICONS> = {
   Read: "file",
   Grep: "search",
   Glob: "folder",
+  WebSearch: "search",
+  WebFetch: "file",
 };
-const TOOL_VERB: Record<string, string> = { Read: "Read", Grep: "Searched", Glob: "Listed" };
+const TOOL_VERB: Record<string, string> = {
+  Read: "Read",
+  Grep: "Searched",
+  Glob: "Listed",
+  WebSearch: "Searched the web",
+  WebFetch: "Fetched",
+};
 
 /** A fold that remembers being opened or closed under `id`; `open` until then. */
 function fold(id: string, folds: Folds, open: boolean, summary: Node[], body: Node): HTMLElement {
@@ -60,10 +68,12 @@ export function stepsSummary(steps: readonly AskStep[]): string {
   const count = (name: string) => steps.filter((s) => s.kind === "tool" && s.name === name).length;
   const reads = count("Read");
   const searches = count("Grep") + count("Glob");
+  const web = count("WebSearch") + count("WebFetch");
   const other = steps.filter((s) => s.kind === "tool" && !TOOL_VERB[s.name]).length;
   const parts = [
     reads ? `read ${reads} file${reads === 1 ? "" : "s"}` : "",
     searches ? `searched ${searches} time${searches === 1 ? "" : "s"}` : "",
+    web ? `${web} web lookup${web === 1 ? "" : "s"}` : "",
     other ? `${other} other tool call${other === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
   const text = parts.length ? parts.join(", ") : "thought it through";

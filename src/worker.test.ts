@@ -1814,6 +1814,22 @@ test("a question about attached lines is answered by the agent, read-only, kept 
   assert.deepEqual(await readdir(join(dir, ".orca")), [], "its run folder is removed");
 });
 
+test("with the web allowed, Claude gets the web tools and the extra instructions reach Ask", async () => {
+  const { worker, calls, host } = await guideForQuestions(["Checked the docs."]);
+  host.respond("settings.get", {
+    settings: { ...SETTINGS, askWeb: true, extraInstructions: "Keep it short." },
+  });
+  await worker.request("queue.refresh");
+  await worker.request("ask.send", { key: ASK_KEY, question: "Is this API right?", agent: null });
+  await settledAsk(worker);
+  const ask = calls.filter((c) => c.cmd === "claude").at(-1);
+  const args = ask?.args ?? [];
+  assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,WebSearch,WebFetch");
+  assert.ok(
+    ask?.options?.input?.includes("Additional instructions from the reviewer:\nKeep it short."),
+  );
+});
+
 const PROPOSING = [
   "Two things; the comment is below.",
   "",

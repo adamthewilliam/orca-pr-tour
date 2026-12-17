@@ -123,8 +123,12 @@ In Settings → Plugins → PR Tour:
 - Team filter: make guides only for team PRs that touch files your team owns (`CODEOWNERS`) and
   change at least 200 lines. Both are adjustable.
 - `Daily limit`: automatic runs per day, 20 by default. **Generate** always works.
-- `Extra instructions`: added to the agent's prompt, such as "Call out any change to money
-  movement".
+- `Extra instructions`: added to the agent's prompt for guides and for Ask, such as "Call out any
+  change to money movement".
+- `Let Ask search the web`: off by default. When on, Claude Code also gets `WebSearch` and
+  `WebFetch` for questions in Ask, to check how a library or API behaves. It is told never to put
+  PR content in a query or URL, but a PR could try to make it, so leave it off for code you can't
+  share.
 
 ## What the agent can do
 
@@ -132,7 +136,8 @@ The agent runs in the background with read-only tools. Codex runs commands, but 
 read-only OS sandbox; the others get file tools and no shell. PR Tour writes the PR's files for the
 agent to read.
 
-- Claude Code: `claude -p` with only `Read`, `Grep` and `Glob`, no MCP servers, no project settings
+- Claude Code: `claude -p` with only `Read`, `Grep` and `Glob` (plus `WebSearch` and `WebFetch`
+  in Ask when you allow the web), no MCP servers, no project settings
   or hooks, and no saved session.
 - Codex: `codex exec --sandbox read-only`, its own OS sandbox.
 - Cursor: `cursor-agent --print --mode ask`, its read-only mode; MCP servers stay off. The clone's

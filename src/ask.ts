@@ -19,6 +19,7 @@ import {
 import { placeComments, takeComments } from "./ask-comments";
 import { buildAskPrompt } from "./ask-prompt";
 import { emptyStream, keptSteps, readEvent, type StreamState } from "./ask-stream";
+import type { FileDiff } from "./diff";
 import { fail, message } from "./errors";
 import { fetchPr, hasCommit, hidePrTourFolders, prFiles, prRefs, type Clone } from "./git";
 import { watchGit } from "./git-guard";
@@ -51,7 +52,7 @@ export type AskService = {
 
 type Deps = {
   store: Store;
-  settings: () => Pick<Settings, "harness" | "model">;
+  settings: () => Pick<Settings, "harness" | "model" | "extraInstructions" | "askWeb">;
   requireGuide: (key: string) => Promise<StoredGuide>;
   /** The local clone of the guide's repository, or null when Orca has none. */
   cloneOf: (key: string, repo: string) => Promise<Clone | null>;
@@ -115,7 +116,7 @@ function keptAnswer(
  * (GitTampered).
  */
 async function askAgent(
-  input: { clone: Clone; run: RunFiles; agent: AskAgent; prompt: string },
+  input: { clone: Clone; run: RunFiles; agent: AskAgent; prompt: string; web: boolean },
   signal: AbortSignal,
   report: (s: StreamState) => void,
 ) {
@@ -129,6 +130,7 @@ async function askAgent(
   const reply = await watchGit(clone.path, () =>
     runAgent(harness, model, prompt, clone.path, signal, {
       effort,
+      web: input.web,
       onEvent: (event) => {
         readEvent(stream, event, label);
         report(stream);
@@ -142,6 +144,28 @@ async function askAgent(
 function refuseSecrets(text: string, known: readonly string[]): void {
   const secret = findSecret(text, known.join("\n"));
   if (secret) throw new Error(`The answer holds what looks like ${secret}, so it was not kept.`);
+}
+
+/** The question's prompt, and whether the agent may use the web, from the settings. */
+function promptFor(
+  deps: Deps,
+  input: { guide: PrGuide; turn: AskTurn; earlier: AskTurn[]; agent: AskAgent },
+  files: readonly FileDiff[],
+  run: RunFiles,
+): { prompt: string; web: boolean } {
+  const { askWeb, extraInstructions } = deps.settings();
+  const web = askWeb && input.agent.harness === "claude";
+  const prompt = buildAskPrompt({
+    guide: input.guide,
+    turn: input.turn,
+    earlier: input.earlier,
+    files,
+    run,
+    maxBytes: AGENTS[input.agent.harness].maxPromptBytes,
+    web,
+    extra: extraInstructions,
+  });
+  return { prompt, web };
 }
 
 /** One question's answer: the run folder written, the agent asked, the folder removed again. */
@@ -162,16 +186,9 @@ async function answer(
     const skipped = new Set((guide.skipped ?? []).map((f) => f.path));
     const at = { cwd: clone.path, pr: guide.pr.number, name, headRef: refs.head };
     const run = await writeRunFiles({ ...at, files, outside: files, skipped });
-    const prompt = buildAskPrompt({
-      guide,
-      turn,
-      earlier: input.earlier,
-      files,
-      run,
-      maxBytes: AGENTS[input.agent.harness].maxPromptBytes,
-    });
+    const { prompt, web } = promptFor(deps, input, files, run);
     const { reply, steps } = await askAgent(
-      { clone, run, agent: input.agent, prompt },
+      { clone, run, agent: input.agent, prompt, web },
       signal,
       report,
     );

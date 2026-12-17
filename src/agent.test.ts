@@ -535,6 +535,19 @@ test("Claude Code takes an effort; the other agents leave it out", () => {
   assert.ok(!agentCommand("codex", "", "/out", "", 0, "high").args.includes("high"));
 });
 
+test("Claude Code gets WebSearch and WebFetch only when the web is allowed", () => {
+  const tools = (args: string[]) => [
+    args[args.indexOf("--tools") + 1],
+    args[args.indexOf("--allowedTools") + 1],
+  ];
+  const web = agentCommand("claude", "", "/out", "", 0, "", false, true).args;
+  assert.deepEqual(tools(web), Array(2).fill("Read,Grep,Glob,WebSearch,WebFetch"));
+  assert.deepEqual(tools(agentCommand("claude", "", "/out").args), Array(2).fill("Read,Grep,Glob"));
+  assert.ok(
+    !agentCommand("codex", "", "/out", "", 0, "", false, true).args.join(" ").includes("Web"),
+  );
+});
+
 test("Claude's usage: the last model call's context against the model's window", () => {
   const result = {
     usage: {

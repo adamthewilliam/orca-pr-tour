@@ -144,6 +144,17 @@ test("the prompt fences what came from the PR and names the run folder; only the
   );
 });
 
+test("the web hint and the reviewer's extra instructions go in only when set", () => {
+  const base = { guide: GUIDE, turn: turn({}), earlier: [], files: FILES, run: RUN };
+  const plain = buildAskPrompt(base);
+  assert.ok(!plain.includes("WebSearch"), "no web unless allowed");
+  assert.ok(!plain.includes("Additional instructions"));
+  const more = buildAskPrompt({ ...base, web: true, extra: "  Write like a colleague.  " });
+  assert.ok(more.includes("Never put code, file contents, paths, names"), "PR content stays out");
+  assert.ok(more.includes("Additional instructions from the reviewer:\nWrite like a colleague.\n"));
+  assert.ok(more.indexOf("Additional instructions") < more.lastIndexOf("<question>"));
+});
+
 test("earlier answers are repeated, newest kept and long ones cut; failed ones are left out", () => {
   const earlier = [
     turn({ id: "a", question: "First?", answer: "First answer." }),

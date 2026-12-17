@@ -197,6 +197,13 @@
         "maxLength": 2000,
         "multiline": true,
         "placeholder": "e.g. Call out any change to money movement or KYC."
+      },
+      {
+        "key": "askWeb",
+        "title": "Let Ask search the web",
+        "description": "Claude Code may use WebSearch and WebFetch to check how a library or API behaves. It is told never to put PR content in a query or URL, but a PR could try to make it.",
+        "type": "boolean",
+        "default": false
       }
     ]
   },

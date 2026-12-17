@@ -27,6 +27,8 @@ type ArgsInput = {
   effort?: string;
   /** Print every event as it happens (Claude's stream-json), for a run that shows its progress. */
   stream?: boolean;
+  /** Claude Code also gets WebSearch and WebFetch. Other agents ignore it. */
+  web?: boolean;
 };
 
 /** What a run reports as it goes, for agents that print an event stream. */
@@ -34,6 +36,7 @@ export type RunAgentOptions = {
   effort?: string;
   /** Each event the agent prints, as it prints it (Claude Code only). */
   onEvent?: (event: Record<string, unknown>) => void;
+  web?: boolean;
 };
 
 /** How an agent runs; its label and `toolEvents` come from `src/agent-names.ts`. */
@@ -70,6 +73,7 @@ const ENTERPRISE_MCP_REFUSAL =
   "You cannot use --strict-mcp-config when an enterprise MCP config is present";
 /** Only these built-in tools exist in a Claude run, all pre-approved; no shell. */
 const CLAUDE_TOOLS = "Read,Grep,Glob";
+const CLAUDE_WEB_TOOLS = `${CLAUDE_TOOLS},WebSearch,WebFetch`;
 /** gemini and qwen append `-p` to what stdin holds, so the prompt itself goes to stdin. */
 const STDIN_HINT = "Follow the instructions above and reply as they say.";
 /**
@@ -190,14 +194,14 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     verified: true,
     promptDelivery: "stdin",
     // A retry (enterprise MCP config) loads the managed servers, so their tools are denied instead.
-    args: ({ model, attempt, effort, stream }) => [
+    args: ({ model, attempt, effort, stream, web }) => [
       "-p",
       "--output-format",
       ...(stream ? ["stream-json", "--verbose", "--include-partial-messages"] : ["json"]),
       "--tools",
-      CLAUDE_TOOLS,
+      web ? CLAUDE_WEB_TOOLS : CLAUDE_TOOLS,
       "--allowedTools",
-      CLAUDE_TOOLS,
+      web ? CLAUDE_WEB_TOOLS : CLAUDE_TOOLS,
       // Anything else that would ask for permission is denied, not waited on.
       "--permission-mode",
       "dontAsk",
@@ -404,11 +408,12 @@ export function agentCommand(
   attempt = 0,
   effort = "",
   stream = false,
+  web = false,
 ): { cmd: string; args: string[] } {
   const spec = AGENTS[id];
   return {
     cmd: spec.binary,
-    args: spec.args({ model: model.trim(), outFile, prompt, attempt, effort, stream }),
+    args: spec.args({ model: model.trim(), outFile, prompt, attempt, effort, stream, web }),
   };
 }
 
@@ -486,7 +491,16 @@ export async function runAgent(
   const stream = id === "claude" && opts.onEvent !== undefined;
   try {
     for (let attempt = 0; ; attempt++) {
-      const { cmd, args } = agentCommand(id, model, outFile, prompt, attempt, opts.effort, stream);
+      const { cmd, args } = agentCommand(
+        id,
+        model,
+        outFile,
+        prompt,
+        attempt,
+        opts.effort,
+        stream,
+        opts.web,
+      );
       const onStdout = stream && opts.onEvent ? eventsOf(opts.onEvent) : undefined;
       const result = await run(cmd, args, {
         cwd,
