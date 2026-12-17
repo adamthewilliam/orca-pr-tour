@@ -14,9 +14,30 @@ export type AgentReply = {
   text: string;
   /** Tools the agent called; empty for CLIs that print no event stream (`toolEvents: false`). */
   toolCalls: ToolCall[];
+  /** Tokens in the context when it answered, and the model's window; for CLIs that report it. */
+  usage?: { tokens: number; window: number };
 };
 
-type ArgsInput = { model: string; outFile: string; prompt: string; attempt: number };
+type ArgsInput = {
+  model: string;
+  outFile: string;
+  prompt: string;
+  attempt: number;
+  /** `claude --effort`; empty for the default. Other agents ignore it. */
+  effort?: string;
+  /** Print every event as it happens (Claude's stream-json), for a run that shows its progress. */
+  stream?: boolean;
+  /** Claude Code also gets WebSearch and WebFetch. Other agents ignore it. */
+  web?: boolean;
+};
+
+/** What a run reports as it goes, for agents that print an event stream. */
+export type RunAgentOptions = {
+  effort?: string;
+  /** Each event the agent prints, as it prints it (Claude Code only). */
+  onEvent?: (event: Record<string, unknown>) => void;
+  web?: boolean;
+};
 
 /** How an agent runs; its label and `toolEvents` come from `src/agent-names.ts`. */
 export type AgentSpec = AgentNames & {
@@ -52,6 +73,7 @@ const ENTERPRISE_MCP_REFUSAL =
   "You cannot use --strict-mcp-config when an enterprise MCP config is present";
 /** Only these built-in tools exist in a Claude run, all pre-approved; no shell. */
 const CLAUDE_TOOLS = "Read,Grep,Glob";
+const CLAUDE_WEB_TOOLS = `${CLAUDE_TOOLS},WebSearch,WebFetch`;
 /** gemini and qwen append `-p` to what stdin holds, so the prompt itself goes to stdin. */
 const STDIN_HINT = "Follow the instructions above and reply as they say.";
 /**
@@ -74,11 +96,19 @@ const tail = (text: string) => text.trim().split("\n").slice(-4).join(" ").slice
 const failed = (binary: string, result: RunResult): Error =>
   new Error(`${binary} exited with ${result.code}: ${tail(result.stderr || result.stdout)}`);
 
+/** One JSON value, or (Claude's stream-json) one event per line as a list; null for neither. */
 const parsed = (stdout: string): unknown => {
   try {
     return parseJson(stdout);
   } catch {
-    return null;
+    const events = stdout.split("\n").flatMap((line) => {
+      try {
+        return line.trim() ? [parseJson(line)] : [];
+      } catch {
+        return [];
+      }
+    });
+    return events.length ? events : null;
   }
 };
 
@@ -119,6 +149,31 @@ export function claudeResult(stdout: string): ClaudeEvent | null {
   );
 }
 
+const count = (v: unknown): number => (typeof v === "number" && v > 0 ? Math.round(v) : 0);
+
+/**
+ * How full the context was at the end of a run: the last model call's input (fresh, cached and
+ * cache-written) and output, against the main model's window. Undefined when not reported.
+ */
+export function claudeUsage(result: ClaudeEvent): AgentReply["usage"] {
+  const usage = asObj(result.usage);
+  const calls = asList(usage.iterations).filter(isObj);
+  const last = calls.at(-1) ?? usage;
+  const tokens = [
+    "input_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "output_tokens",
+  ]
+    .map((k) => count(last[k]))
+    .reduce((a, b) => a + b, 0);
+  const windows = Object.values(asObj(result.modelUsage))
+    .filter(isObj)
+    .map((m) => count(m.contextWindow));
+  const window = Math.max(0, ...windows);
+  return tokens > 0 && window > 0 ? { tokens, window } : undefined;
+}
+
 /** The tools the agent called, from the assistant events; empty when only a result was printed. */
 export function claudeToolCalls(stdout: string): ToolCall[] {
   const calls: ToolCall[] = [];
@@ -139,14 +194,14 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     verified: true,
     promptDelivery: "stdin",
     // A retry (enterprise MCP config) loads the managed servers, so their tools are denied instead.
-    args: ({ model, attempt }) => [
+    args: ({ model, attempt, effort, stream, web }) => [
       "-p",
       "--output-format",
-      "json",
+      ...(stream ? ["stream-json", "--verbose", "--include-partial-messages"] : ["json"]),
       "--tools",
-      CLAUDE_TOOLS,
+      web ? CLAUDE_WEB_TOOLS : CLAUDE_TOOLS,
       "--allowedTools",
-      CLAUDE_TOOLS,
+      web ? CLAUDE_WEB_TOOLS : CLAUDE_TOOLS,
       // Anything else that would ask for permission is denied, not waited on.
       "--permission-mode",
       "dontAsk",
@@ -160,6 +215,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
       "--no-session-persistence",
       "--disable-slash-commands",
       ...withModel("--model", model),
+      ...withModel("--effort", effort ?? ""),
     ],
     env: ["ANTHROPIC_*", "CLAUDE_*"],
     // Claude on Bedrock or Vertex signs in with the cloud's own credentials from the environment.
@@ -173,7 +229,12 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
       if (outcome?.is_error === true)
         throw new Error(`Claude Code: ${asString(outcome.result).slice(0, 400)}`);
       if (result.code !== 0 || !outcome) throw failed("claude", result);
-      return { text: asString(outcome.result), toolCalls: claudeToolCalls(result.stdout) };
+      const usage = claudeUsage(outcome);
+      return {
+        text: asString(outcome.result),
+        toolCalls: claudeToolCalls(result.stdout),
+        ...(usage ? { usage } : {}),
+      };
     },
     retry: (result, attempt) =>
       attempt === 0 &&
@@ -345,9 +406,15 @@ export function agentCommand(
   outFile: string,
   prompt = "",
   attempt = 0,
+  effort = "",
+  stream = false,
+  web = false,
 ): { cmd: string; args: string[] } {
   const spec = AGENTS[id];
-  return { cmd: spec.binary, args: spec.args({ model: model.trim(), outFile, prompt, attempt }) };
+  return {
+    cmd: spec.binary,
+    args: spec.args({ model: model.trim(), outFile, prompt, attempt, effort, stream, web }),
+  };
 }
 
 const flagOn = (value: string | undefined): boolean =>
@@ -384,13 +451,30 @@ export class AgentMissing extends Error {
   }
 }
 
-/** Runs the agent once in `cwd` and returns its final message and the tools it called. */
+/** Splits printed output into lines, each parsed as one event; a line cut short waits for its end. */
+function eventsOf(onEvent: (event: Record<string, unknown>) => void): (chunk: string) => void {
+  let rest = "";
+  return (chunk) => {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      const event = line.trim() ? parsed(line) : null;
+      if (isObj(event)) onEvent(event);
+    }
+  };
+}
+
+/**
+ * Runs the agent once in `cwd` and returns its final message and the tools it called. The effort
+ * and the events as they happen are Claude Code's only.
+ */
 export async function runAgent(
   id: AgentId,
   model: string,
   prompt: string,
   cwd: string,
   signal?: AbortSignal,
+  opts: RunAgentOptions = {},
 ): Promise<AgentReply> {
   const spec = AGENTS[id];
   const max = spec.maxPromptBytes;
@@ -404,10 +488,28 @@ export async function runAgent(
   const outFile = join(dir, "last-message.txt");
   const env = agentEnv(id);
   const input = spec.promptDelivery === "stdin" ? prompt : "";
+  const stream = id === "claude" && opts.onEvent !== undefined;
   try {
     for (let attempt = 0; ; attempt++) {
-      const { cmd, args } = agentCommand(id, model, outFile, prompt, attempt);
-      const result = await run(cmd, args, { cwd, input, timeoutMs: AGENT_TIMEOUT_MS, signal, env });
+      const { cmd, args } = agentCommand(
+        id,
+        model,
+        outFile,
+        prompt,
+        attempt,
+        opts.effort,
+        stream,
+        opts.web,
+      );
+      const onStdout = stream && opts.onEvent ? eventsOf(opts.onEvent) : undefined;
+      const result = await run(cmd, args, {
+        cwd,
+        input,
+        timeoutMs: AGENT_TIMEOUT_MS,
+        signal,
+        env,
+        ...(onStdout ? { onStdout } : {}),
+      });
       if (!spec.retry?.(result, attempt)) return await spec.reply(result, outFile);
     }
   } finally {

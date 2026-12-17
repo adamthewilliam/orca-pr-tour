@@ -17,6 +17,7 @@ export type Settings = {
   skipDrafts: boolean;
   dailyLimit: number;
   extraInstructions: string;
+  askWeb: boolean;
 };
 
 /** An agent's id from the table (all of them are in Settings); anything else is Claude Code. */
@@ -40,6 +41,7 @@ export function readSettings(s: Readonly<Record<string, unknown>>): Settings {
     skipDrafts: s.skipDrafts !== false,
     dailyLimit: typeof s.dailyLimit === "number" ? s.dailyLimit : DEFAULT_DAILY_LIMIT,
     extraInstructions: typeof s.extraInstructions === "string" ? s.extraInstructions : "",
+    askWeb: s.askWeb === true,
   };
 }
 

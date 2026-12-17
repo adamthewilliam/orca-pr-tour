@@ -77,6 +77,7 @@ test("Since your last review is one line, with the changed files behind Show cha
           if (!answer) throw new Error(`no answer for ${name}`);
           return structuredClone(await answer(input));
         },
+        on: () => ({ dispose: () => undefined }),
       },
       host: { has: () => false },
       on: () => undefined,

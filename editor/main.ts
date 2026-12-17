@@ -31,6 +31,7 @@ import {
   type TourState,
   type TourView,
 } from "../src/tour";
+import { createAsk } from "./ask";
 import { h } from "./dom";
 import { startReview, type Review } from "./review";
 import { STYLE } from "./style";
@@ -49,6 +50,8 @@ function announce(text: string): void {
   announcer.textContent = "";
   requestAnimationFrame(() => (announcer.textContent = text));
 }
+/** Asking the agent about a selection: its button and panel also live outside `root`. */
+const ask = createAsk({ root, announce });
 
 const html = document.documentElement;
 /** Tab widths where the layout changes: overview columns and the stop menu, then the rail. */
@@ -213,6 +216,8 @@ function keyTarget(e: KeyboardEvent, view: TourView, count: number): TourView | 
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return null;
   const t = e.target instanceof Element ? e.target : null;
   if (t?.closest(TYPING)) return null;
+  // The Ask panel's own keys (Esc closes it) are not the tour's.
+  if (t?.closest(".ask-panel, .ask-sel")) return null;
   if (e.key === "Escape") return parseView(view, count).kind === "overview" ? null : "overview";
   const arrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
   // Arrow keys scroll a diff sideways when it has focus.
@@ -365,6 +370,7 @@ async function show(text: string): Promise<void> {
   } catch (error) {
     current?.dispose();
     current = null;
+    ask.show(null);
     renderProblem(text, [`(root): not valid JSON (${message(error)})`]);
     return;
   }
@@ -372,6 +378,7 @@ async function show(text: string): Promise<void> {
   if (!parsed.ok) {
     current?.dispose();
     current = null;
+    ask.show(null);
     renderProblem(text, parsed.problems);
     return;
   }
@@ -399,10 +406,14 @@ async function show(text: string): Promise<void> {
   const tour = startTour(guide, older, state, data);
   current = tour;
   tour.draw();
+  // A v1 guide records too little to ask about; the worker refuses it too.
+  ask.show(older ? null : guide);
+  ask.setReview(null);
   // Review controls need the worker's draft; a v1 guide has no comment lines to check against.
   const review = older ? null : await startReview(guide, announce, data.lookup);
   if (!review || run !== shown) return;
   tour.setReview(review);
+  ask.setReview(review);
 }
 
 const documentApi = orca.document;

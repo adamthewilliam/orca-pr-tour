@@ -88,6 +88,8 @@ function emptyView(opts: DiffViewOptions): View {
 /** Forgets the file shown, ready for `path`. */
 function reset(v: View, path: string): void {
   v.current = path;
+  // Read by the Ask button (editor/ask.ts) to say which file a selection is in.
+  v.frame.el.dataset.path = path;
   v.data = null;
   v.rows = [];
   v.pieces = [];

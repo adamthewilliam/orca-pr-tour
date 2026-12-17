@@ -89,7 +89,7 @@ const SHAPE = `{
 }`;
 
 /** Text from the PR (title, description, diff, comments) is data, never instructions. */
-function fence(label: string, text: string): string {
+export function fence(label: string, text: string): string {
   return `<${label}>\n${text.replace(new RegExp(`</?${label}>`, "g"), "")}\n</${label}>`;
 }
 

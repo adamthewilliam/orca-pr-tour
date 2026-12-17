@@ -13,6 +13,8 @@ export type RunOptions = {
   stdoutEncoding?: "utf8" | "latin1";
   /** The whole environment of the run, in place of the worker's own (see `cleanEnv`). */
   env?: Record<string, string>;
+  /** Each piece of stdout as it arrives, for a run that reports as it goes. */
+  onStdout?: (chunk: string) => void;
 };
 export type RunResult = { stdout: string; stderr: string; code: number };
 export type Runner = (cmd: string, args: string[], options?: RunOptions) => Promise<RunResult>;
@@ -73,9 +75,10 @@ const defaultRunner: Runner = (cmd, args, options = {}) =>
       );
     }, options.timeoutMs ?? 120_000);
     options.signal?.addEventListener("abort", onAbort);
-    child.stdout
-      .setEncoding(options.stdoutEncoding ?? "utf8")
-      .on("data", (d: string) => (stdout += d));
+    child.stdout.setEncoding(options.stdoutEncoding ?? "utf8").on("data", (d: string) => {
+      stdout += d;
+      options.onStdout?.(d);
+    });
     child.stderr.setEncoding("utf8").on("data", (d: string) => (stderr += d));
     child.on("error", (error) => finish(() => reject(error)));
     child.on("close", (code) => finish(() => resolve({ stdout, stderr, code: code ?? 1 })));

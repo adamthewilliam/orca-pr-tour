@@ -64,6 +64,7 @@ RIGHT side of the head, with `start_line` for a range). Whole-file comments foll
 | `src/open-guide.ts`, `src/focus.ts`                   | Opening a guide in its workspace; the focused workspace and the status bar item                  |
 | `src/pr-data.ts`                                      | What the guide tab asks git about a PR at a commit, cached                                       |
 | `src/review-service.ts`, `src/post-review.ts`         | The draft a guide tab saves, and checking and posting it as one GitHub review                    |
+| `src/ask.ts`                                          | Questions from the guide tab: one read-only agent run each, the thread per PR, answers to the draft |
 | `src/store.ts`                                        | The plugin's storage; every read is checked                                                      |
 | `src/clones.ts`, `src/git.ts`                         | Which local clone holds which repository, and the git calls made on it                           |
 | `src/github.ts`                                       | `gh` calls: search, PR details, request times, your review comments, repo names                  |
@@ -78,6 +79,7 @@ RIGHT side of the head, with `start_line` for a range). Whole-file comments foll
 | File               | What it does                                                                                    |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
 | `src/prompt.ts`    | The instructions and data the agent gets                                                        |
+| `src/ask-prompt.ts`, `src/ask-model.ts` | A question's prompt; what a question and its thread hold, checked on both sides |
 | `src/schema.ts`    | The `prguide/v2` contract (and v1 for old files), shared by the worker and the editor           |
 | `src/diff.ts`      | Per-file diffs, the prompt budget, commentable lines, coverage from tool calls                  |
 | `src/triage.ts`    | Files the tour skips by design, and risky files that need a deep stop                           |
@@ -104,6 +106,10 @@ RIGHT side of the head, with `start_line` for a range). Whole-file comments foll
 | `editor/review-session.ts`                          | The draft in a guide tab: saving it and redrawing what shows it            |
 | `editor/review-bar.ts`, `editor/review-verdict.ts`  | The review bar, and the wrap-up's composer that posts the review           |
 | `editor/composer.ts`                                | The comment text field with Add and Cancel                                 |
+| `editor/ask.ts`, `editor/ask-view.ts`               | The Ask panel, drawn after Orca's chat: selection, composer, messages, context ring |
+| `src/ask-comments.ts`                               | Comments an answer proposes: taken out of its text, placed on the PR's lines |
+| `editor/ask-picker.ts`, `editor/icons.ts`           | The model picker (search, models, effort) and the panel's icons |
+| `editor/markdown.ts`                                | An answer's Markdown as text nodes                                         |
 
 Most changes touch the prompt (`src/prompt.ts`) and the contract (`src/schema.ts`) together. If you
 change the contract, update the editor views that read it and add a case to `src/schema.test.ts`.

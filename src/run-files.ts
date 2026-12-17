@@ -16,8 +16,11 @@ export const GUIDES = `${ORCA}/pr-tour`;
 /** Where runs were written before they moved under `.orca/`; removed at worker start. */
 const OLD_RUNS = ".pr-tour/runs";
 
-/** A run's folder, relative to the clone. */
-export const runDir = (pr: number): string => `${RUNS}/${pr}`;
+/**
+ * A run's folder, relative to the clone: the PR's number for a guide run, or a name of its own
+ * (`ask-<n>`) for a run beside it, so one never removes the other's files.
+ */
+export const runDir = (pr: number, name = String(pr)): string => `${RUNS}/${name}`;
 
 export type RunFiles = {
   /** The run's folder, relative to the clone: `.orca/pr-tour-runs/<pr>`. */
@@ -41,6 +44,8 @@ export type RunFilesInput = {
   outside: readonly FileDiff[];
   /** Files the tour skips by design (lockfiles, generated files): no PR version is written. */
   skipped: ReadonlySet<string>;
+  /** The run folder's name under `pr-tour-runs/`; the PR's number when left out. */
+  name?: string;
 };
 
 const deleted = (f: FileDiff) => /^deleted file mode /m.test(f.text);
@@ -83,7 +88,7 @@ function splitBatch(out: string, count: number): (Buffer | null)[] {
 /** Writes the run's files and its `index.txt`; one git process reads every PR version. */
 export async function writeRunFiles(input: RunFilesInput): Promise<RunFiles> {
   const { cwd } = input;
-  const dir = runDir(input.pr);
+  const dir = runDir(input.pr, input.name);
   await realFolder(join(cwd, ORCA));
   await realFolder(join(cwd, RUNS));
   await rm(join(cwd, dir), { recursive: true, force: true });
@@ -136,10 +141,10 @@ export async function writeRunFiles(input: RunFilesInput): Promise<RunFiles> {
 }
 
 /** Removes one run's folder, and `pr-tour-runs/` once no other run is in it; `.orca/` stays (Orca's). */
-export async function removeRunFiles(cwd: string, pr: number): Promise<void> {
+export async function removeRunFiles(cwd: string, pr: number, name = String(pr)): Promise<void> {
   // Through a linked `.orca`, this would delete outside the clone; nothing was written there.
   if (!(await isRealFolder(cwd, ORCA)) || !(await isRealFolder(cwd, RUNS))) return;
-  await rm(join(cwd, RUNS, String(pr)), { recursive: true, force: true });
+  await rm(join(cwd, RUNS, name), { recursive: true, force: true });
   await rmdir(join(cwd, RUNS)).catch(() => undefined);
 }
 
